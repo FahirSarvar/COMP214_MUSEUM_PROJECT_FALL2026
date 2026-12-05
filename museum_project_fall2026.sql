@@ -97,7 +97,7 @@ INSERT INTO room VALUES (10, 'Egyptian Antiquities Hall',    1, 0, 700, 6);
 INSERT INTO room VALUES (11, 'Cour Marly',                   1, 0, 800, 15);
 INSERT INTO room VALUES (12, 'Medieval Louvre Moat',         1, 0, 400, 5);
 
--- 6. piece (12 rows). archive_status: 0 = on display, 1 = archived (NUMBER(1) version)
+-- 6. piece (12 rows). archive_status: 0 = on display, 1 = archived
 INSERT INTO piece VALUES (1,  'Mona Lisa',                          1,  'Painting', 'Portrait of Lisa Gherardini painted in the early 1500s.',      1, 0, 'Renaissance');
 INSERT INTO piece VALUES (2,  'The Wedding Feast at Cana',          2,  'Painting', 'Enormous banquet scene painted in 1563.',                      1, 0, 'Renaissance');
 INSERT INTO piece VALUES (3,  'Liberty Leading the People',         3,  'Painting', 'Allegory of the July Revolution of 1830.',                     2, 0, 'Romanticism');
@@ -112,6 +112,96 @@ INSERT INTO piece VALUES (11, 'Bathsheba at Her Bath',              8,  'Paintin
 INSERT INTO piece VALUES (12, 'The Cheat with the Ace of Diamonds', 9,  'Painting', 'Candlelit card-game scene from the 1630s.',                    6, 0, 'Baroque');
 
 COMMIT;
+
+
+
+-- Procedures --
+
+-- Expicit Cursor
+
+CREATE OR REPLACE PROCEDURE sp_show_room_pieces (p_room_id IN room.id%TYPE)
+IS
+v_room_name room.name%TYPE;
+v_count NUMBER := 0;
+e_no_pieces EXCEPTION;
+
+CURSOR c_pieces IS 
+SELECT id, title, era FROM piece
+WHERE room_id = p_room_id;
+
+v_piece c_pieces%ROWTYPE;
+
+BEGIN
+SELECT name INTO v_room_name 
+FROM room WHERE id = p_room_id;
+
+DBMS_OUTPUT.PUT_LINE('Room: '|| v_room_name);
+
+OPEN c_pieces;
+LOOP
+FETCH c_pieces INTO v_piece;
+EXIT WHEN c_pieces%NOTFOUND;
+
+v_count := v_count + 1;
+DBMS_OUTPUT.PUT_LINE(v_piece.id || ' - ' || v_piece.title || ' (' || v_piece.era || ')' );
+END LOOP;
+CLOSE c_pieces;
+
+IF v_count = 0 THEN
+RAISE e_no_pieces;
+END IF;
+
+DBMS_OUTPUT.PUT_LINE('Total pieces: '|| v_count);
+
+EXCEPTION
+WHEN NO_DATA_FOUND THEN
+RAISE_APPLICATION_ERROR(-20001, 'Room ID '|| p_room_id || ' does not exist.');
+WHEN e_no_pieces THEN
+RAISE_APPLICATION_ERROR(-20002, 'No pieces found in room '|| v_room_name ||'.');
+END sp_show_room_pieces;
+/
+
+--DML with validation
+
+CREATE OR REPLACE PROCEDURE sp_move_piece 
+(p_piece_id IN piece.id%TYPE, p_new_room_id IN room.id%TYPE)
+IS
+v_title piece.title%TYPE;
+v_archived piece.archive_status%TYPE;
+v_room_count NUMBER;
+
+e_piece_archived EXCEPTION;
+e_room_not_found EXCEPTION;
+BEGIN
+SELECT title, archive_status INTO v_title, v_archived
+FROM piece WHERE id = p_piece_id;
+
+IF v_archived THEN
+RAISE e_piece_archived;
+END IF;
+
+SELECT COUNT(*) INTO v_room_count
+FROM room WHERE id = p_new_room_id;
+
+IF v_room_count = 0 THEN 
+RAISE e_room_not_found;
+END IF;
+
+UPDATE piece SET room_id = p_new_room_id 
+WHERE id = p_piece_id;
+
+COMMIT;
+DBMS_OUTPUT.PUT_LINE('Moved "'|| v_title || '" to room '|| p_new_room_id|| '.');
+
+EXCEPTION
+WHEN NO_DATA_FOUND THEN
+RAISE_APPLICATION_ERROR(-20003, 'Piece ID '|| p_piece_id || ' does not exist.');
+WHEN e_piece_archived THEN
+RAISE_APPLICATION_ERROR(-20004, 'Cannot move "'|| v_title || '" because it is archived.');
+WHEN e_room_not_found THEN
+RAISE_APPLICATION_ERROR(-20005, 'Target room ID '|| p_new_room_id || ' does not exist.');
+END sp_move_piece;
+/
 
 
 
