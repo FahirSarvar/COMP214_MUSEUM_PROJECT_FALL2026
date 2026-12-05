@@ -1,22 +1,11 @@
--- =====================================================================
--- Package: pkg_museum
--- Groups the room/piece/creator procedures and functions into one unit.
--- =====================================================================
-
--- ---------------------------------------------------------------------
--- PACKAGE SPECIFICATION
--- ---------------------------------------------------------------------
 CREATE OR REPLACE PACKAGE pkg_museum
 IS
-    -- Public (global) constants: flags for fn_count_room_pieces
     gc_all_pieces      CONSTANT VARCHAR2(1) := 'N';
     gc_displayed_only  CONSTANT VARCHAR2(1) := 'Y';
 
-    -- Public (global) variables: set by the package, readable by callers
-    g_last_moved_piece piece.id%TYPE;        -- last piece moved by move_piece
-    g_last_room_shown  room.id%TYPE;         -- last room listed by show_room_pieces
+    g_last_moved_piece piece.id%TYPE;        
+    g_last_room_shown  room.id%TYPE;         
 
-    -- Procedures
     PROCEDURE show_room_pieces (p_room_id IN room.id%TYPE);
 
     PROCEDURE move_piece (
@@ -29,7 +18,6 @@ IS
         p_archived IN piece.archive_status%TYPE
     );
 
-    -- Functions
     FUNCTION count_room_pieces (
         p_room_id        IN room.id%TYPE,
         p_only_displayed IN VARCHAR2 DEFAULT gc_all_pieces
@@ -44,24 +32,15 @@ IS
     FUNCTION count_by_era (p_era IN piece.era%TYPE)
         RETURN NUMBER;
 
-    -- Returns how many package operations have run this session
-    -- (reads the private counter in the body)
     FUNCTION get_operation_count RETURN NUMBER;
 
 END pkg_museum;
 /
 
--- ---------------------------------------------------------------------
--- PACKAGE BODY
--- ---------------------------------------------------------------------
 CREATE OR REPLACE PACKAGE BODY pkg_museum
 IS
-    -- ===== Private variable (not visible outside the body) =====
     v_operation_count NUMBER := 0;
 
-    -- ===== Private subprograms (not declared in the spec) =====
-
-    -- Prints a tagged message and counts the operation.
     PROCEDURE log_msg (p_msg IN VARCHAR2)
     IS
     BEGIN
@@ -69,7 +48,6 @@ IS
         DBMS_OUTPUT.PUT_LINE('[pkg_museum #' || v_operation_count || '] ' || p_msg);
     END log_msg;
 
-    -- TRUE if the room exists. Used by move_piece and count_room_pieces.
     FUNCTION room_exists (p_room_id IN room.id%TYPE) RETURN BOOLEAN
     IS
         v_count NUMBER;
@@ -78,11 +56,7 @@ IS
         RETURN v_count > 0;
     END room_exists;
 
-    -- =============================================================
-    -- PROCEDURES
-    -- =============================================================
 
-    -- Lists every piece in a room using an explicit cursor.
     PROCEDURE show_room_pieces (p_room_id IN room.id%TYPE)
     IS
         v_room_name room.name%TYPE;
@@ -132,7 +106,6 @@ IS
             RAISE;
     END show_room_pieces;
 
-    -- Moves a piece to another room after validating both.
     PROCEDURE move_piece (
         p_piece_id    IN piece.id%TYPE,
         p_new_room_id IN room.id%TYPE
@@ -154,7 +127,7 @@ IS
             RAISE e_piece_archived;
         END IF;
 
-        IF NOT room_exists(p_new_room_id) THEN      -- private function
+        IF NOT room_exists(p_new_room_id) THEN      
             RAISE e_room_not_found;
         END IF;
 
@@ -184,7 +157,6 @@ IS
             RAISE;
     END move_piece;
 
-    -- Archives or un-archives a piece (fires trg_piece_audit).
     PROCEDURE set_archive_status (
         p_piece_id IN piece.id%TYPE,
         p_archived IN piece.archive_status%TYPE
@@ -223,11 +195,6 @@ IS
             RAISE;
     END set_archive_status;
 
-    -- =============================================================
-    -- FUNCTIONS
-    -- =============================================================
-
-    -- Pieces in a room (all, or only those on display).
     FUNCTION count_room_pieces (
         p_room_id        IN room.id%TYPE,
         p_only_displayed IN VARCHAR2 DEFAULT gc_all_pieces
@@ -241,7 +208,7 @@ IS
                                     || ''' or ''' || gc_displayed_only || '''.');
         END IF;
 
-        IF NOT room_exists(p_room_id) THEN          -- private function
+        IF NOT room_exists(p_room_id) THEN          
             RAISE_APPLICATION_ERROR(-20010, 'Room ID ' || p_room_id || ' does not exist.');
         END IF;
 
@@ -253,7 +220,6 @@ IS
         RETURN v_count;
     END count_room_pieces;
 
-    -- Creator's first and last name.
     FUNCTION creator_full_name (p_creator_id IN creator.id%TYPE)
         RETURN VARCHAR2
     IS
@@ -269,7 +235,6 @@ IS
             RAISE_APPLICATION_ERROR(-20011, 'Creator ID ' || p_creator_id || ' does not exist.');
     END creator_full_name;
 
-    -- Room area (m2) per displayed piece; NULL if nothing is displayed.
     FUNCTION room_space_per_piece (p_room_id IN room.id%TYPE)
         RETURN NUMBER
     IS
@@ -290,7 +255,6 @@ IS
             RAISE_APPLICATION_ERROR(-20012, 'Room ID ' || p_room_id || ' does not exist.');
     END room_space_per_piece;
 
-    -- Pieces of a given era across the museum.
     FUNCTION count_by_era (p_era IN piece.era%TYPE)
         RETURN NUMBER
     IS
@@ -307,20 +271,15 @@ IS
     FUNCTION get_operation_count RETURN NUMBER
     IS
     BEGIN
-        RETURN v_operation_count;                   -- private variable
+        RETURN v_operation_count;                   
     END get_operation_count;
 
 END pkg_museum;
 /
 
 
--- =====================================================================
--- TEST SCRIPT
--- Adjust the IDs / era below to match your sample data.
--- =====================================================================
 SET SERVEROUTPUT ON;
 
--- 1. Public constants and functions
 BEGIN
     DBMS_OUTPUT.PUT_LINE('All pieces in room 1:       '
         || pkg_museum.count_room_pieces(1));
@@ -335,32 +294,28 @@ BEGIN
 END;
 /
 
--- 2. Procedures (private log_msg / room_exists run inside these)
 BEGIN
     pkg_museum.show_room_pieces(1);
     pkg_museum.move_piece(1, 2);
     pkg_museum.set_archive_status(1, TRUE);
 
-    -- Public variables set by the package
     DBMS_OUTPUT.PUT_LINE('Last room shown:  ' || pkg_museum.g_last_room_shown);
     DBMS_OUTPUT.PUT_LINE('Last piece moved: ' || pkg_museum.g_last_moved_piece);
 
-    -- Private counter, read through its public getter
     DBMS_OUTPUT.PUT_LINE('Operations so far: ' || pkg_museum.get_operation_count);
 END;
 /
 
--- 3. Error cases (each block should print its custom error)
 BEGIN pkg_museum.show_room_pieces(9999);
 EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE(SQLERRM); END;
 /
-BEGIN pkg_museum.move_piece(1, 3);        -- piece 1 was archived above
+BEGIN pkg_museum.move_piece(1, 3);        
 EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE(SQLERRM); END;
 /
 BEGIN pkg_museum.move_piece(2, 9999);
 EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE(SQLERRM); END;
 /
-BEGIN pkg_museum.set_archive_status(1, TRUE);   -- already archived
+BEGIN pkg_museum.set_archive_status(1, TRUE);   
 EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE(SQLERRM); END;
 /
 BEGIN DBMS_OUTPUT.PUT_LINE(pkg_museum.count_room_pieces(1, 'X'));
@@ -370,9 +325,4 @@ BEGIN DBMS_OUTPUT.PUT_LINE(pkg_museum.creator_full_name(9999));
 EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE(SQLERRM); END;
 /
 
--- 4. Proof that private members are hidden (expect PLS-00302)
--- BEGIN pkg_museum.log_msg('test'); END;
--- /
-
--- 5. Audit trail written by trg_piece_audit
 SELECT * FROM piece_audit ORDER BY changed_at;
